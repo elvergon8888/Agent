@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OpenCode</string>
+    <string name="server_channel_name">OpenCode Engine</string>
+    <string name="server_channel_description">Background coding agent server running on loopback</string>
+    <string name="server_notification_title">OpenCode Server Active</string>
+    <string name="server_notification_idle">Ready on 127.0.0.1</string>
+</resources>

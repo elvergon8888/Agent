@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>OpenCode Terminal</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; background: #0d1117; color: #e6edf3; font-family: monospace; overflow: hidden; }
+    #terminal-container { width: 100%; height: 100%; display: flex; flex-direction: column; }
+    #output {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    #input-bar {
+      display: flex;
+      border-top: 1px solid #30363d;
+      background: #161b22;
+      padding: 6px;
+      gap: 6px;
+    }
+    #cmd-input {
+      flex: 1;
+      background: #0d1117;
+      color: #e6edf3;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-family: monospace;
+      font-size: 13px;
+      outline: none;
+    }
+    button {
+      background: #238636;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-family: monospace;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button.ctrl { background: #30363d; }
+  </style>
+</head>
+<body>
+  <div id="terminal-container">
+    <div id="output" tabindex="0"></div>
+    <div id="input-bar">
+      <button class="ctrl" onclick="sendCtrlC()">^C</button>
+      <input id="cmd-input" type="text" placeholder="Type command or TUI input..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+      <button onclick="sendLine()">Send</button>
+    </div>
+  </div>
+  <script>
+    const outEl = document.getElementById("output");
+    const inputEl = document.getElementById("cmd-input");
+
+    function stripAnsi(str) {
+      return str.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "");
+    }
+
+    window.appendTerminalOutput = function(b64) {
+      try {
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const text = new TextDecoder().decode(bytes);
+        outEl.textContent += stripAnsi(text);
+        outEl.scrollTop = outEl.scrollHeight;
+      } catch (e) {
+        outEl.textContent += "[decode error]\n";
+      }
+    };
+
+    function sendLine() {
+      const val = inputEl.value;
+      inputEl.value = "";
+      if (window.AndroidTerminalBridge) {
+        window.AndroidTerminalBridge.writeInput(val + "\n");
+      }
+    }
+
+    function sendCtrlC() {
+      if (window.AndroidTerminalBridge) {
+        window.AndroidTerminalBridge.writeInput("\x03");
+      }
+    }
+
+    inputEl.addEventListener("keydown", function(e) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        sendLine();
+      }
+    });
+
+    function notifyResize() {
+      if (window.AndroidTerminalBridge) {
+        const cols = Math.max(40, Math.floor(window.innerWidth / 8));
+        const rows = Math.max(12, Math.floor((window.innerHeight - 48) / 18));
+        window.AndroidTerminalBridge.resize(rows, cols);
+      }
+    }
+    window.addEventListener("resize", notifyResize);
+    notifyResize();
+  </script>
+</body>
+</html>

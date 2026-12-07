@@ -1,0 +1,23 @@
+# Gradle y Android
+.gradle/
+local.properties
+**/build/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Node / TypeScript
+node_modules/
+server/packages/*/dist/
+app/src/main/assets/server/bundle.cjs
+app/src/main/assets/server/prompts/
+app/src/main/assets/lsp/
+
+# Binarios nativos descargados o compilados por CI
+app/src/main/jniLibs/
+
+# IDE y sistema
+.idea/
+*.iml
+.DS_Store

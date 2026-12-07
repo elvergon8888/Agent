@@ -1,0 +1,4 @@
+-keep class ai.opencode.android.service.ServerService { *; }
+-keep class ai.opencode.android.data.sdk.** { *; }
+-keepattributes *Annotation*,InnerClasses
+-dontwarn kotlinx.serialization.**

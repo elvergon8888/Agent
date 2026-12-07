@@ -1,0 +1,13 @@
+{
+  "name": "opencode-android-server-monorepo",
+  "private": true,
+  "version": "2.0.0",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "bundle": "npm run bundle --workspace=@opencode/server"
+  }
+}

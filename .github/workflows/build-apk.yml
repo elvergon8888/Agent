@@ -1,0 +1,160 @@
+name: Compilar y publicar APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'server/**'
+      - 'gradle/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - 'build.sh'
+      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NDK_VERSION: 26.1.10909125
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configurar Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar plataforma, NDK y CMake
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager \
+            'platforms;android-35' \
+            'build-tools;35.0.0' \
+            'platform-tools' \
+            "ndk;${NDK_VERSION}" \
+            'cmake;3.22.1'
+          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Descargar libnode.so oficial para arm64-v8a
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 \
+            'https://github.com/nodejs-mobile/nodejs-mobile/releases/download/v18.20.4/nodejs-mobile-v18.20.4-android.zip' \
+            -o "$RUNNER_TEMP/nodejs-mobile.zip"
+          mkdir -p "$RUNNER_TEMP/nodejs-mobile"
+          unzip -q "$RUNNER_TEMP/nodejs-mobile.zip" -d "$RUNNER_TEMP/nodejs-mobile"
+          NODE_LIB="$(find "$RUNNER_TEMP/nodejs-mobile" -type f -path '*/bin/arm64-v8a/libnode.so' -print -quit)"
+          test -n "$NODE_LIB"
+          install -D -m 755 "$NODE_LIB" app/src/main/jniLibs/arm64-v8a/libnode.so
+          file app/src/main/jniLibs/arm64-v8a/libnode.so
+
+      - name: Compilar bash 5.2.37 estático para Android arm64
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 'https://musl.cc/aarch64-linux-musl-cross.tgz' -o "$RUNNER_TEMP/musl-cross.tgz"
+          tar -xzf "$RUNNER_TEMP/musl-cross.tgz" -C "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/aarch64-linux-musl-cross/bin:$PATH"
+          curl -fL --retry 3 'https://ftp.gnu.org/gnu/bash/bash-5.2.37.tar.gz' -o "$RUNNER_TEMP/bash.tar.gz"
+          tar -xzf "$RUNNER_TEMP/bash.tar.gz" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/bash-5.2.37"
+          CC=aarch64-linux-musl-gcc CFLAGS='-O2 -static' LDFLAGS='-static' \
+            ./configure --host=aarch64-linux-musl --without-bash-malloc --enable-static-link
+          make -j"$(nproc)"
+          install -D -m 755 bash "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libbash.so"
+          file "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libbash.so"
+
+      - name: Instalar dependencias TypeScript
+        working-directory: server
+        run: npm install --no-audit --no-fund
+
+      - name: Compilar better-sqlite3 para Android arm64
+        run: |
+          set -euo pipefail
+          export TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          export CC="$TOOLCHAIN/bin/aarch64-linux-android29-clang"
+          export CXX="$TOOLCHAIN/bin/aarch64-linux-android29-clang++"
+          export AR="$TOOLCHAIN/bin/llvm-ar"
+          export CC_target="$CC"
+          export CXX_target="$CXX"
+          export AR_target="$AR"
+          cd server/node_modules/better-sqlite3
+          npx node-gyp rebuild --target=18.20.4 --arch=arm64 --dist-url=https://nodejs.org/dist
+          file build/Release/better_sqlite3.node
+
+      - name: Preparar módulos nativos y LSP para los assets
+        run: |
+          set -euo pipefail
+          SQLITE_STAGE="$RUNNER_TEMP/android-sqlite"
+          mkdir -p "$SQLITE_STAGE"
+          npm install --prefix "$SQLITE_STAGE" --omit=dev --ignore-scripts --no-audit --no-fund better-sqlite3@11.7.0
+          SQLITE_ASSETS="$GITHUB_WORKSPACE/app/src/main/assets/server/node_modules"
+          mkdir -p "$SQLITE_ASSETS"
+          cp -a "$SQLITE_STAGE/node_modules/." "$SQLITE_ASSETS/"
+          mkdir -p "$SQLITE_ASSETS/better-sqlite3/build/Release"
+          cp "$GITHUB_WORKSPACE/server/node_modules/better-sqlite3/build/Release/better_sqlite3.node" \
+            "$SQLITE_ASSETS/better-sqlite3/build/Release/better_sqlite3.node"
+          npm install --prefix app/src/main/assets/lsp/ts --omit=dev --no-audit --no-fund \
+            typescript-language-server@4.3.3 typescript@5.7.2
+          npm install --prefix app/src/main/assets/lsp/py --omit=dev --no-audit --no-fund pyright@1.1.389
+
+      - name: Ejecutar build, tests y empaquetado
+        run: |
+          set -euo pipefail
+          chmod +x build.sh gradlew
+          ./build.sh
+
+      - name: Verificar APK y calcular SHA-256
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --verbose "$APK"
+          unzip -l "$APK" | grep -E 'lib/arm64-v8a/(libnode|libbash|libpty_bridge|libnode_bridge)\.so'
+          sha256sum "$APK" | tee apk-sha256.txt
+          file "$APK"
+
+      - name: Guardar APK como artefacto de Actions
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenCode-Android-arm64-apk
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            apk-sha256.txt
+          if-no-files-found: error
+
+      - name: Publicar APK en GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release.apk
+          TAG="apk-build-${{ github.run_number }}"
+          NOTES="APK OpenCode Android 2.0.0 (arm64-v8a, Android 10+). Compilación #${{ github.run_number }} desde commit ${{ github.sha }}.
+
+          \`\`\`
+          $(cat apk-sha256.txt)
+          \`\`\`"
+          gh release create "$TAG" "$APK#OpenCode-Android-arm64-v8a.apk" apk-sha256.txt \
+            --repo "${{ github.repository }}" \
+            --title "OpenCode Android APK — build ${{ github.run_number }}" \
+            --notes "$NOTES"
