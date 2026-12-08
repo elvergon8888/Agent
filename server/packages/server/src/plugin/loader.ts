@@ -10,6 +10,12 @@ import type {
 } from "@opencode/plugin-api";
 import type { OpenCodeConfig } from "../config/schema.js";
 
+/** Valor final de un hook después de esperar Promises y ejecutar Effects. */
+type ResolvedHookValue<T> = T extends Effect.Effect<infer A, unknown, never> ? A : Awaited<T>;
+type HookResult<K extends HookName> = ResolvedHookValue<
+  ReturnType<NonNullable<OpenCodeHooks[K]>>
+>;
+
 export class PluginManager {
   private readonly plugins: OpenCodePluginDefinition[] = [];
 
@@ -82,7 +88,7 @@ export class PluginManager {
     hookName: K,
     input: Parameters<NonNullable<OpenCodeHooks[K]>>[0],
     sessionId?: string
-  ): Promise<Awaited<ReturnType<NonNullable<OpenCodeHooks[K]>>> | undefined> {
+  ): Promise<HookResult<K> | undefined> {
     const ctx = this.buildContext(sessionId);
     let lastResult: unknown = undefined;
 
@@ -111,12 +117,12 @@ export class PluginManager {
           ((resolved as { action: string }).action === "block" ||
             (resolved as { action: string }).action === "replace")
         ) {
-          return resolved as Awaited<ReturnType<NonNullable<OpenCodeHooks[K]>>>;
+          return resolved as HookResult<K>;
         }
       }
     }
 
-    return lastResult as Awaited<ReturnType<NonNullable<OpenCodeHooks[K]>>> | undefined;
+    return lastResult as HookResult<K> | undefined;
   }
 
   listLoaded(): Array<{ id: string; name?: string; weight: number }> {
