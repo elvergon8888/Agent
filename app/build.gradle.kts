@@ -100,6 +100,12 @@ android {
         }
     }
 
+    lint {
+        // La APK se instala directamente y conserva targetSdk 29 por diseño;
+        // esta comprobación corresponde a distribución en Google Play.
+        disable += "ExpiredTargetSdkVersion"
+    }
+
     packaging {
         jniLibs {
             useLegacyPackaging = true
