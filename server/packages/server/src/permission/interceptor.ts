@@ -46,16 +46,22 @@ export class PermissionInterceptor {
     if (!rule) return "ask";
     if (typeof rule === "string") return rule;
 
-    // Glob pattern matching for bash commands (last matching or most specific pattern wins)
+    // La regla más específica gana; en empate, se conserva la última declarada.
     if (tool === "bash" || tool.endsWith("_bash")) {
       const cmd = String(args.command ?? "").trim();
-      let matched: "allow" | "ask" | "deny" = "ask";
+      let matched: "allow" | "ask" | "deny" | undefined;
+      let bestSpecificity = -1;
       for (const [pattern, effect] of Object.entries(rule)) {
-        if (minimatch(cmd, pattern, { nocase: false, dot: true })) {
+        if (!minimatch(cmd, pattern, { nocase: false, dot: true })) continue;
+        const specificity = pattern === cmd
+          ? Number.MAX_SAFE_INTEGER
+          : pattern.replace(/[*?]/g, "").length;
+        if (specificity >= bestSpecificity) {
           matched = effect;
+          bestSpecificity = specificity;
         }
       }
-      return matched;
+      return matched ?? "ask";
     }
 
     return rule["*"] ?? "ask";
