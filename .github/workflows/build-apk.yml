@@ -132,6 +132,10 @@ jobs:
             typescript-language-server@4.3.3 typescript@5.7.2
           npm install --prefix app/src/main/assets/lsp/py --omit=dev --no-audit --no-fund pyright@1.1.389
 
+      - name: Restaurar SQLite del host para los tests
+        working-directory: server
+        run: npm rebuild better-sqlite3 --build-from-source
+
       - name: Ejecutar build, tests y empaquetado
         run: |
           set -euo pipefail
