@@ -90,7 +90,7 @@ jobs:
           export CC="$TOOLCHAIN/bin/aarch64-linux-android29-clang"
           export AR="$TOOLCHAIN/bin/llvm-ar"
           export RANLIB="$TOOLCHAIN/bin/llvm-ranlib"
-          export CFLAGS='-O2 -fPIE -std=gnu89'
+          export CFLAGS='-O2 -fPIE -std=gnu89 -fcommon'
           export CFLAGS_FOR_BUILD='-O2 -std=gnu89'
           export LDFLAGS='-pie'
           ./configure --host=aarch64-linux-android --without-bash-malloc
